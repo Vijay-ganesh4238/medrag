@@ -1,0 +1,7 @@
+﻿venv/
+__pycache__/
+*.pyc
+*.pth
+models/faiss_index/
+temp_page.png
+.env
