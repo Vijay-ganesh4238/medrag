@@ -1,39 +1,27 @@
-from PIL import Image, ImageDraw
 import pypdfium2 as pdfium
+from PIL import Image, ImageDraw
 
-
-def highlight_pdf_page(pdf_path, page_num, search_phrase, output_path="temp_page.png"):
+def highlight_pdf_page(pdf_path, page_num, search_phrase, output_path="highlighted_page.png", scale=2.0):
     pdf = pdfium.PdfDocument(pdf_path)
-
-    if page_num < 1 or page_num > len(pdf):
-        pdf.close()
-        return None, 0
-
     page = pdf[page_num - 1]
-    bitmap = page.render(scale=2.0)
-    img = bitmap.to_pil().convert("RGB")
-
+    _, page_height = page.get_size()
+    pil_image = page.render(scale=scale).to_pil().convert("RGBA")
+    overlay = Image.new("RGBA", pil_image.size, (255, 255, 255, 0))
+    draw = ImageDraw.Draw(overlay)
     textpage = page.get_textpage()
-    full_text = textpage.get_text_range() or ""
-    match_count = full_text.lower().count(search_phrase.lower()) if search_phrase.strip() else 0
-
-    # Highlight matching text bounding boxes if available
-    draw = ImageDraw.Draw(img, "RGBA")
-    if search_phrase.strip():
-        searcher = textpage.search(search_phrase, match_case=False, match_whole_word=False)
-        while True:
-            rect = searcher.get_next()
-            if rect is None:
-                break
-            # Convert PDF bottom-left coords to top-left rendered image coords
-            left, bottom, right, top = rect
-            px_left = left * 2.0
-            px_right = right * 2.0
-            px_top = img.height - (top * 2.0)
-            px_bottom = img.height - (bottom * 2.0)
-            draw.rectangle([px_left, px_top, px_right, px_bottom], fill=(255, 255, 0, 90), outline=(255, 0, 0, 255), width=3)
-
-    img.save(output_path)
+    searcher = textpage.search(search_phrase, match_case=False, match_whole_word=False)
+    match_count = 0
+    while True:
+        match = searcher.get_next()
+        if match is None:
+            break
+        match_count += 1
+        char_index, char_count = match
+        for i in range(textpage.count_rects(char_index, char_count)):
+            left, bottom, right, top = textpage.get_rect(i)
+            box = [left * scale, (page_height - top) * scale, right * scale, (page_height - bottom) * scale]
+            draw.rectangle(box, fill=(255, 255, 0, 100), outline=(255, 200, 0, 200))
+    Image.alpha_composite(pil_image, overlay).convert("RGB").save(output_path)
     textpage.close()
     page.close()
     pdf.close()
