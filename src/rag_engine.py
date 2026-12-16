@@ -7,16 +7,25 @@ from langchain_ollama import ChatOllama, OllamaEmbeddings
 INDEX_FILE = Path("data/vector_index.pkl")
 EMBED_MODEL = "nomic-embed-text"
 LLM_MODEL = "llama3.2"
+_INDEX_CACHE = None
 
 
 def load_vector_index(index_file=INDEX_FILE):
+    global _INDEX_CACHE
     index_path = Path(index_file)
+    if _INDEX_CACHE is not None and index_path == INDEX_FILE:
+        return _INDEX_CACHE
+
     if not index_path.exists():
         raise FileNotFoundError(
-            f"Vector index not found at {index_path}. Run 'python build_index.py' first."
+            f"Vector index not found at {index_path}. Run build_index.py first."
         )
     with open(index_path, "rb") as f:
-        return pickle.load(f)
+        data = pickle.load(f)
+
+    if index_path == INDEX_FILE:
+        _INDEX_CACHE = data
+    return data
 
 
 def cosine_search(query_vec, index_data, top_k=4):
@@ -42,12 +51,23 @@ def cosine_search(query_vec, index_data, top_k=4):
         return [chunks[idx] for _, idx in scored[:top_k]]
 
 
-def verify_prescription(diagnosis, prescribed_drug, index_file=INDEX_FILE, top_k=4):
+def verify_prescription(
+    diagnosis,
+    prescribed_drug,
+    patient_group="Adult",
+    index_file=INDEX_FILE,
+    top_k=4,
+):
     index_data = load_vector_index(index_file)
     embedder = OllamaEmbeddings(model=EMBED_MODEL)
 
+    if patient_group.lower() == "adult":
+        age_keyword = "adults"
+    else:
+        age_keyword = "children pediatric weight bands"
+
     search_query = (
-        f"WHO AWaRe antibiotic guideline for {diagnosis} "
+        f"WHO AWaRe antibiotic guideline for {age_keyword} {diagnosis} "
         f"prescribed medicine {prescribed_drug} first-line treatment dosage"
     )
     query_vec = embedder.embed_query(search_query)
@@ -63,33 +83,40 @@ def verify_prescription(diagnosis, prescribed_drug, index_file=INDEX_FILE, top_k
 
     context_text = "\n\n---\n\n".join(context_blocks)
 
-    prompt = f"""You are MedRAG, an offline clinical prescription verification assistant.
-Evaluate the prescription strictly using ONLY the WHO AWaRe Antibiotic Book excerpts below.
-Do not invent guidelines outside the provided context.
+    prompt = f"""You are MedRAG, an offline clinical prescription verifier using ONLY the WHO AWaRe excerpts below.
 
+Patient Group: {patient_group}
 Diagnosis: {diagnosis}
 Prescribed Medicine: {prescribed_drug}
+
+Follow these STRICT verdict rules:
+1. "Safe": The prescribed antibiotic IS recommended as a first-choice (Access) treatment for this diagnosis and patient group in the WHO excerpts, AND its dose/interval matches ANY listed regimen or the patient's weight band (e.g., 12 kg falls in 10-<15 kg; "every 12 hours" equals "q12h"; "every 8 hours" equals "q8h"). Do NOT mark Mismatch just because treatment duration is omitted or other weight bands appear in the same table.
+2. "Caution": The antibiotic IS recommended for this diagnosis, OR is a second-choice option, but the prescribed dose/interval differs slightly from the listed WHO dose or requires clinical clarification.
+3. "Mismatch": The antibiotic is NOT recommended for this diagnosis (for example, antibiotics given for viral/self-limiting conditions like acute bronchitis or viral pharyngitis, or Watch/Reserve drugs like Meropenem or Colistin given for mild primary-care infections).
 
 WHO AWaRe Context:
 {context_text}
 
-Return ONLY a valid JSON object with these exact four keys:
+Return ONLY valid JSON with these four keys:
 {{
   "verdict": "Safe" or "Caution" or "Mismatch",
-  "explanation": "2-3 concise sentences explaining whether the drug matches WHO first-line (Access) or second-line (Watch/Reserve) guidance for this diagnosis.",
+  "explanation": "2-3 concise sentences explaining your verdict directly from the WHO excerpts.",
   "page_num": <integer page number from one of the [Page X] headers above>,
-  "exact_sentence": "A short verbatim 5-to-12-word phrase copied WORD-FOR-WORD from that exact page in the context above that supports your verdict."
+  "exact_sentence": "A short verbatim 5-to-12-word phrase copied from that page."
 }}"""
 
     llm = ChatOllama(
         model=LLM_MODEL,
         temperature=0,
         format="json",
+        num_predict=250,
     )
     response = llm.invoke(prompt)
 
     fallback_page = retrieved_pages[0] if retrieved_pages else 1
-    fallback_phrase = prescribed_drug.split()[0] if prescribed_drug.strip() else diagnosis
+    fallback_phrase = (
+        prescribed_drug.split()[0] if prescribed_drug.strip() else diagnosis
+    )
 
     try:
         data = json.loads(response.content)
@@ -122,9 +149,8 @@ Return ONLY a valid JSON object with these exact four keys:
 
 
 if __name__ == "__main__":
-    sample_diagnosis = "Community-acquired pneumonia"
-    sample_drug = "Amoxicillin 500mg"
-
-    print(f"Testing MedRAG locally for: {sample_diagnosis} | {sample_drug}\n")
-    result = verify_prescription(sample_diagnosis, sample_drug)
+    sample_diagnosis = "Mild community-acquired pneumonia"
+    sample_drug = "Amoxicillin 1g every 8 hours"
+    print(f"Testing MedRAG (Adult): {sample_diagnosis} | {sample_drug}\n")
+    result = verify_prescription(sample_diagnosis, sample_drug, patient_group="Adult")
     print(json.dumps(result, indent=2))
