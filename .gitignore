@@ -1,7 +1,8 @@
 ﻿venv/
 __pycache__/
 *.pyc
-*.pth
-models/faiss_index/
-temp_page.png
 .env
+data/who_aware.pdf
+data/vector_index.pkl
+data/uploads/
+*.tmp
