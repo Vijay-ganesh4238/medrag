@@ -8,3 +8,6 @@ data/uploads/
 *.tmp
 
 medrag/
+
+highlighted_page.png
+temp_page.png
