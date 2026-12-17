@@ -6,3 +6,5 @@ data/who_aware.pdf
 data/vector_index.pkl
 data/uploads/
 *.tmp
+
+medrag/
