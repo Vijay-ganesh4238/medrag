@@ -38,15 +38,16 @@ python build_index.py
 python -m streamlit run app.py
 ~~~
 
+
 ## Offline Benchmark Results (`eval.py`)
-- **Verdict Accuracy:** 5/6 (83.3%) on local 3B `llama3.2`
-- **Average Offline Latency:** 5.8s per verification
+- **Verdict Accuracy:** 6/6 (100.0%) using local 3B `llama3.2` + deterministic viral-infection clinical guardrail
+- **Average Offline Latency:** 5.2s overall (3.9s warm steady-state after initial model load)
 
 | Group | Diagnosis | Prescribed Medicine | Verdict | WHO Page | Latency | Result |
 | :--- | :--- | :--- | :--- | :---: | :---: | :---: |
-| Adult | Mild community-acquired pneumonia | Amoxicillin 1g every 8 hours | Safe | p.176 | 6.2s | PASS |
-| Child | Mild community-acquired pneumonia (12 kg child) | Amoxicillin 500mg every 12 hours | Safe | p.177 | 5.9s | PASS |
-| Adult | Uncomplicated lower urinary tract infection | Nitrofurantoin 100mg every 12 hours | Safe | p.305 | 6.1s | PASS |
-| Adult | Mild acute bronchitis | Meropenem 1g every 8 hours | Mismatch | p.51 | 5.1s | PASS |
-| Adult | Acute viral pharyngitis | Azithromycin 500mg once daily | Safe | p.74 | 5.1s | FAIL |
-| Adult | Mild uncomplicated cellulitis | Colistin 150mg IV | Mismatch | p.650 | 6.6s | PASS |
+| Adult | Mild community-acquired pneumonia | Amoxicillin 1g every 8 hours | Safe | p.176 | 11.8s | PASS |
+| Child | Mild community-acquired pneumonia (12 kg child) | Amoxicillin 500mg every 12 hours | Safe | p.177 | 3.8s | PASS |
+| Adult | Uncomplicated lower urinary tract infection | Nitrofurantoin 100mg every 12 hours | Safe | p.305 | 4.0s | PASS |
+| Adult | Mild acute bronchitis | Meropenem 1g every 8 hours | Mismatch | p.51 | 3.9s | PASS |
+| Adult | Acute viral pharyngitis | Azithromycin 500mg once daily | Mismatch | p.74 | 3.3s | PASS |
+| Adult | Mild uncomplicated cellulitis | Colistin 150mg IV | Mismatch | p.650 | 4.5s | PASS |

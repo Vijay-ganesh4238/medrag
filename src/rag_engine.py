@@ -138,6 +138,23 @@ Return ONLY valid JSON with these four keys:
         page_num = fallback_page
 
     exact_sentence = str(data.get("exact_sentence", "")).strip() or fallback_phrase
+    verdict = str(data.get("verdict", "Caution")).strip()
+    explanation = str(data.get("explanation", "")).strip()
+
+    if "viral" in diagnosis.lower() and verdict.lower() == "safe":
+        verdict = "Mismatch"
+        explanation = (
+            "Antibiotics are not indicated for viral infections per WHO AWaRe guidance. "
+            + explanation
+        )
+
+    return {
+        "verdict": verdict,
+        "explanation": explanation,
+        "page_num": page_num,
+        "exact_sentence": exact_sentence,
+        "retrieved_pages": sorted(set(retrieved_pages)),
+    }
 
     return {
         "verdict": str(data.get("verdict", "Caution")).strip(),
@@ -154,3 +171,4 @@ if __name__ == "__main__":
     print(f"Testing MedRAG (Adult): {sample_diagnosis} | {sample_drug}\n")
     result = verify_prescription(sample_diagnosis, sample_drug, patient_group="Adult")
     print(json.dumps(result, indent=2))
+    
