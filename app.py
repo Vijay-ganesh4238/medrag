@@ -1,8 +1,14 @@
 ﻿import os
 from pathlib import Path
 import streamlit as st
-from src.rag_engine import verify_prescription
+from src.audit import (
+    build_clinical_report,
+    check_ollama_status,
+    get_recent_verifications,
+    log_verification,
+)
 from src.pdf_highlighter import highlight_pdf_page
+from src.rag_engine import verify_prescription
 
 PDF_PATH = "data/who_aware.pdf"
 INDEX_PATH = "data/vector_index.pkl"
@@ -12,6 +18,14 @@ st.set_page_config(page_title="MedRAG - Offline Clinical Verifier", layout="wide
 st.title("MedRAG: Offline Multimodal Clinical Verifier")
 st.caption("100% Local Execution | Chest X-Ray + Prescription OCR + WHO AWaRe Evidence")
 
+ollama_ok, missing_models = check_ollama_status()
+if not ollama_ok:
+    st.error(
+        "Ollama is not running on 127.0.0.1:11434. Open Ollama from the Start menu or run `ollama serve`."
+    )
+elif missing_models:
+    st.warning(f"Missing local Ollama models: {', '.join(missing_models)}")
+
 if "diagnosis" not in st.session_state:
     st.session_state["diagnosis"] = "Community-acquired pneumonia"
 if "prescribed_drug" not in st.session_state:
@@ -20,6 +34,8 @@ if "ocr_raw_text" not in st.session_state:
     st.session_state["ocr_raw_text"] = ""
 if "xray_result" not in st.session_state:
     st.session_state["xray_result"] = None
+if "last_verification" not in st.session_state:
+    st.session_state["last_verification"] = None
 
 with st.sidebar:
     st.header("1. Chest X-Ray Vision (Optional)")
@@ -101,13 +117,21 @@ with st.sidebar:
 
     st.divider()
     st.markdown("**System Status**")
+    if ollama_ok and not missing_models:
+        st.write("Ollama Engine: Ready")
+    elif ollama_ok:
+        st.write(f"Ollama Engine: Missing {', '.join(missing_models)}")
+    else:
+        st.write("Ollama Engine: Not Running")
     st.write("WHO PDF:", "Ready" if Path(PDF_PATH).exists() else "Missing")
     st.write("Vector Index:", "Ready" if Path(INDEX_PATH).exists() else "Run build_index.py")
 
 col_left, col_right = st.columns([1, 1.2])
 
 if verify_btn:
-    if not Path(INDEX_PATH).exists():
+    if not ollama_ok:
+        st.error("Start Ollama first before verifying prescriptions.")
+    elif not Path(INDEX_PATH).exists():
         st.error("Vector index missing. Run 'python build_index.py' first.")
     elif not diagnosis.strip() or not prescribed_drug.strip():
         st.warning("Enter both a diagnosis and a prescribed medicine.")
@@ -119,47 +143,102 @@ if verify_btn:
                 patient_group=patient_group,
             )
 
-        verdict = result["verdict"]
-        explanation = result["explanation"]
-        page_num = result["page_num"]
-        exact_sentence = result["exact_sentence"]
+        log_verification(patient_group, diagnosis, prescribed_drug, result)
 
-        with col_left:
-            st.subheader("Clinical Safety Assessment")
-            if verdict.lower() == "safe":
-                st.success(f"Verdict: {verdict}")
-            elif verdict.lower() == "mismatch":
-                st.error(f"Verdict: {verdict}")
+        xray_summary = None
+        if st.session_state["xray_result"]:
+            xr = st.session_state["xray_result"]
+            top_str = ", ".join(
+                f"{item['finding']} ({item['confidence_pct']}%)"
+                for item in xr["top_findings"]
+            )
+            xray_summary = f"Pneumonia Prob: {xr['pneumonia_probability']}% | {top_str}"
+
+        report_text = build_clinical_report(
+            patient_group,
+            diagnosis,
+            prescribed_drug,
+            result,
+            xray_findings=xray_summary,
+        )
+
+        img_path, match_count, highlight_err = None, None, None
+        try:
+            highlight_output = highlight_pdf_page(
+                PDF_PATH, result["page_num"], result["exact_sentence"]
+            )
+            if isinstance(highlight_output, tuple):
+                img_path, match_count = highlight_output[0], highlight_output[1]
             else:
-                st.warning(f"Verdict: {verdict}")
+                img_path = highlight_output
+        except Exception as err:
+            highlight_err = str(err)
 
-            st.markdown(f"**Patient Group:** {patient_group}")
-            st.markdown(f"**Diagnosis:** {diagnosis}")
-            st.markdown(f"**Prescribed Medicine:** {prescribed_drug}")
-            st.markdown("**WHO Clinical Reasoning:**")
-            st.write(explanation)
-            st.info(f"Cited WHO Page: {page_num} | Highlight Target: \"{exact_sentence}\"")
+        st.session_state["last_verification"] = {
+            "patient_group": patient_group,
+            "diagnosis": diagnosis,
+            "prescribed_drug": prescribed_drug,
+            "result": result,
+            "report_text": report_text,
+            "img_path": str(img_path) if img_path else None,
+            "match_count": match_count,
+            "highlight_err": highlight_err,
+        }
 
-        with col_right:
-            st.subheader(f"WHO AWaRe Textbook Evidence (Page {page_num})")
-            try:
-                highlight_output = highlight_pdf_page(PDF_PATH, page_num, exact_sentence)
+last = st.session_state["last_verification"]
+if last:
+    result = last["result"]
+    verdict = result["verdict"]
+    explanation = result["explanation"]
+    page_num = result["page_num"]
+    exact_sentence = result["exact_sentence"]
 
-                if isinstance(highlight_output, tuple):
-                    img_path, match_count = highlight_output[0], highlight_output[1]
-                else:
-                    img_path, match_count = highlight_output, None
+    with col_left:
+        st.subheader("Clinical Safety Assessment")
+        if verdict.lower() == "safe":
+            st.success(f"Verdict: {verdict}")
+        elif verdict.lower() == "mismatch":
+            st.error(f"Verdict: {verdict}")
+        else:
+            st.warning(f"Verdict: {verdict}")
 
-                if img_path and os.path.exists(str(img_path)):
-                    st.image(str(img_path), width="stretch")
-                    if match_count == 0:
-                        st.caption("Exact phrase wrapped across lines; showing cited WHO reference page.")
-                else:
-                    st.warning("Could not render highlighted PDF image.")
-            except Exception as err:
-                st.error(f"Highlighter error: {err}")
+        st.markdown(f"**Patient Group:** {last['patient_group']}")
+        st.markdown(f"**Diagnosis:** {last['diagnosis']}")
+        st.markdown(f"**Prescribed Medicine:** {last['prescribed_drug']}")
+        st.markdown("**WHO Clinical Reasoning:**")
+        st.write(explanation)
+        st.info(f"Cited WHO Page: {page_num} | Highlight Target: \"{exact_sentence}\"")
+
+        st.download_button(
+            label="Download Clinical Verification Report (.txt)",
+            data=last["report_text"],
+            file_name="medrag_clinical_report.txt",
+            mime="text/plain",
+            width="stretch",
+        )
+
+    with col_right:
+        st.subheader(f"WHO AWaRe Textbook Evidence (Page {page_num})")
+        if last["highlight_err"]:
+            st.error(f"Highlighter error: {last['highlight_err']}")
+        elif last["img_path"] and os.path.exists(last["img_path"]):
+            st.image(last["img_path"], width="stretch")
+            if last["match_count"] == 0:
+                st.caption("Exact phrase wrapped across lines; showing cited WHO reference page.")
+        else:
+            st.warning("Could not render highlighted PDF image.")
 else:
     with col_left:
         st.info("Upload an X-ray and/or prescription in the sidebar, then click Verify Prescription.")
     with col_right:
         st.info("The cited WHO AWaRe textbook page with yellow highlighting will appear here.")
+
+with st.sidebar:
+    st.divider()
+    with st.expander("Recent Verification History", expanded=False):
+        history = get_recent_verifications(limit=5)
+        if not history:
+            st.caption("No local checks logged yet.")
+        else:
+            for ts, grp, diag, med, verd, pg in history:
+                st.markdown(f"**{verd}** — {diag} ({grp})  \n`{med}` · WHO p.{pg} · _{ts}_")

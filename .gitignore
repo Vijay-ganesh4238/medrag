@@ -13,3 +13,5 @@ highlighted_page.png
 temp_page.png
 
 data/who_pdfs/*.pdf
+
+data/history.db
