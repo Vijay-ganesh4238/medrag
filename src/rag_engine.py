@@ -1,6 +1,7 @@
 ﻿import json
 import math
 import pickle
+import re
 from pathlib import Path
 from langchain_ollama import ChatOllama, OllamaEmbeddings
 
@@ -8,6 +9,108 @@ INDEX_FILE = Path("data/vector_index.pkl")
 EMBED_MODEL = "nomic-embed-text"
 LLM_MODEL = "llama3.2"
 _INDEX_CACHE = None
+
+ALLERGY_CLASS_MAP = {
+    "penicillin": [
+        "amoxicillin",
+        "ampicillin",
+        "penicillin",
+        "benzylpenicillin",
+        "phenoxymethylpenicillin",
+        "cloxacillin",
+        "flucloxacillin",
+        "piperacillin",
+        "co-amoxiclav",
+        "amoxicillin-clavulanic",
+        "augmentin",
+    ],
+    "beta-lactam": [
+        "amoxicillin",
+        "ampicillin",
+        "penicillin",
+        "benzylpenicillin",
+        "phenoxymethylpenicillin",
+        "cloxacillin",
+        "flucloxacillin",
+        "piperacillin",
+        "co-amoxiclav",
+        "amoxicillin-clavulanic",
+        "augmentin",
+        "cephalexin",
+        "cefalexin",
+        "ceftriaxone",
+        "cefotaxime",
+        "cefazolin",
+        "cefuroxime",
+        "cefixime",
+        "ceftazidime",
+        "cefepime",
+        "meropenem",
+    ],
+    "cephalosporin": [
+        "cephalexin",
+        "cefalexin",
+        "ceftriaxone",
+        "cefotaxime",
+        "cefazolin",
+        "cefuroxime",
+        "cefixime",
+        "ceftazidime",
+        "cefepime",
+    ],
+    "macrolide": [
+        "azithromycin",
+        "clarithromycin",
+        "erythromycin",
+    ],
+    "sulfa": [
+        "sulfamethoxazole",
+        "trimethoprim-sulfamethoxazole",
+        "co-trimoxazole",
+        "cotrimoxazole",
+        "sulfadiazine",
+    ],
+    "sulfonamide": [
+        "sulfamethoxazole",
+        "trimethoprim-sulfamethoxazole",
+        "co-trimoxazole",
+        "cotrimoxazole",
+        "sulfadiazine",
+    ],
+    "fluoroquinolone": [
+        "ciprofloxacin",
+        "levofloxacin",
+        "moxifloxacin",
+        "ofloxacin",
+    ],
+    "quinolone": [
+        "ciprofloxacin",
+        "levofloxacin",
+        "moxifloxacin",
+        "ofloxacin",
+    ],
+    "tetracycline": [
+        "doxycycline",
+        "tetracycline",
+        "minocycline",
+    ],
+    "nitroimidazole": [
+        "metronidazole",
+        "tinidazole",
+    ],
+    "glycopeptide": [
+        "vancomycin",
+        "teicoplanin",
+    ],
+    "aminoglycoside": [
+        "gentamicin",
+        "amikacin",
+        "streptomycin",
+    ],
+}
+
+_NO_ALLERGY_VALUES = {"", "none", "nil", "n/a", "na", "no", "nkda", "no known allergies"}
+_GENERIC_ALLERGY_WORDS = {"allergy", "allergic", "severe", "mild", "drug", "antibiotic", "reaction"}
 
 
 def load_vector_index(index_file=INDEX_FILE):
@@ -51,24 +154,102 @@ def cosine_search(query_vec, index_data, top_k=4):
         return [chunks[idx] for _, idx in scored[:top_k]]
 
 
+def get_who_weight_band(weight_kg):
+    if weight_kg is None:
+        return None
+    try:
+        weight = float(weight_kg)
+    except (TypeError, ValueError):
+        return None
+    if weight <= 0:
+        return None
+
+    if weight < 3:
+        return "<3 kg"
+    if weight < 6:
+        return "3-<6 kg"
+    if weight < 10:
+        return "6-<10 kg"
+    if weight < 15:
+        return "10-<15 kg"
+    if weight < 20:
+        return "15-<20 kg"
+    if weight < 30:
+        return "20-<30 kg"
+    return ">=30 kg (adult-equivalent band)"
+
+
+def check_allergy_contraindication(prescribed_drug, allergies):
+    if not allergies or not prescribed_drug:
+        return None
+
+    cleaned = str(allergies).strip().lower()
+    if cleaned in _NO_ALLERGY_VALUES:
+        return None
+
+    drug_lower = str(prescribed_drug).strip().lower()
+    allergy_items = [
+        part.strip()
+        for part in re.split(r"[,;/]|\band\b", cleaned)
+        if part.strip() and part.strip() not in _NO_ALLERGY_VALUES
+    ]
+
+    for item in allergy_items:
+        # 1. Check drug-class contraindications (e.g., Penicillin -> Amoxicillin)
+        for allergy_class, class_drugs in ALLERGY_CLASS_MAP.items():
+            if allergy_class in item:
+                for drug in class_drugs:
+                    if re.search(rf"\b{re.escape(drug)}\b", drug_lower):
+                        return {
+                            "allergy": item,
+                            "matched_class": allergy_class,
+                            "matched_drug": drug,
+                        }
+
+        # 2. Check direct drug-name match (e.g., "amoxicillin" in allergies)
+        words = [
+            w for w in re.findall(r"[a-z0-9-]+", item)
+            if len(w) >= 4 and w not in _GENERIC_ALLERGY_WORDS
+        ]
+        for word in words:
+            if re.search(rf"\b{re.escape(word)}\b", drug_lower):
+                return {
+                    "allergy": item,
+                    "matched_class": "direct match",
+                    "matched_drug": word,
+                }
+
+    return None
+
+
 def verify_prescription(
     diagnosis,
     prescribed_drug,
     patient_group="Adult",
     index_file=INDEX_FILE,
     top_k=4,
+    allergies="",
+    weight_kg=None,
 ):
     index_data = load_vector_index(index_file)
     embedder = OllamaEmbeddings(model=EMBED_MODEL)
+
+    allergy_text = str(allergies or "").strip()
+    has_allergy = allergy_text.lower() not in _NO_ALLERGY_VALUES
+    weight_band = get_who_weight_band(weight_kg)
 
     if patient_group.lower() == "adult":
         age_keyword = "adults"
     else:
         age_keyword = "children pediatric weight bands"
+        if weight_band:
+            age_keyword += f" {weight_band}"
+
+    allergy_keyword = f" second-choice alternative {allergy_text} allergy" if has_allergy else ""
 
     search_query = (
         f"WHO AWaRe antibiotic guideline for {age_keyword} {diagnosis} "
-        f"prescribed medicine {prescribed_drug} first-line treatment dosage"
+        f"prescribed medicine {prescribed_drug} first-line treatment dosage{allergy_keyword}"
     )
     query_vec = embedder.embed_query(search_query)
     docs = cosine_search(query_vec, index_data, top_k=top_k)
@@ -83,16 +264,25 @@ def verify_prescription(
 
     context_text = "\n\n---\n\n".join(context_blocks)
 
+    weight_line = (
+        f"Patient Weight: {float(weight_kg):g} kg (WHO weight band: {weight_band})"
+        if weight_band
+        else "Patient Weight: Not specified"
+    )
+    allergy_line = f"Known Allergies: {allergy_text}" if has_allergy else "Known Allergies: None reported"
+
     prompt = f"""You are MedRAG, an offline clinical prescription verifier using ONLY the WHO AWaRe excerpts below.
 
 Patient Group: {patient_group}
+{weight_line}
+{allergy_line}
 Diagnosis: {diagnosis}
 Prescribed Medicine: {prescribed_drug}
 
 Follow these STRICT verdict rules:
-1. "Safe": The prescribed antibiotic IS recommended as a first-choice (Access) treatment for this diagnosis and patient group in the WHO excerpts, AND its dose/interval matches ANY listed regimen or the patient's weight band (e.g., 12 kg falls in 10-<15 kg; "every 12 hours" equals "q12h"; "every 8 hours" equals "q8h"). Do NOT mark Mismatch just because treatment duration is omitted or other weight bands appear in the same table.
-2. "Caution": The antibiotic IS recommended for this diagnosis, OR is a second-choice option, but the prescribed dose/interval differs slightly from the listed WHO dose or requires clinical clarification.
-3. "Mismatch": The antibiotic is NOT recommended for this diagnosis (for example, antibiotics given for viral/self-limiting conditions like acute bronchitis or viral pharyngitis, or Watch/Reserve drugs like Meropenem or Colistin given for mild primary-care infections).
+1. "Safe": The prescribed antibiotic IS recommended as a first-choice (Access) treatment for this diagnosis and patient group in the WHO excerpts, has NO conflict with the patient's known allergies, AND its dose/interval matches ANY listed regimen or the patient's weight band (e.g., 12 kg falls in 10-<15 kg; "every 12 hours" equals "q12h"; "every 8 hours" equals "q8h"). Do NOT mark Mismatch just because treatment duration is omitted or other weight bands appear in the same table.
+2. "Caution": The antibiotic IS recommended for this diagnosis, OR is a second-choice option, has no allergy conflict, but the prescribed dose/interval differs slightly from the listed WHO dose or requires clinical clarification.
+3. "Mismatch": The antibiotic is NOT recommended for this diagnosis (for example, antibiotics given for viral/self-limiting conditions like acute bronchitis or viral pharyngitis, Watch/Reserve drugs like Meropenem or Colistin given for mild primary-care infections, OR the prescribed antibiotic conflicts with the patient's known allergies).
 
 WHO AWaRe Context:
 {context_text}
@@ -100,7 +290,7 @@ WHO AWaRe Context:
 Return ONLY valid JSON with these four keys:
 {{
   "verdict": "Safe" or "Caution" or "Mismatch",
-  "explanation": "2-3 concise sentences explaining your verdict directly from the WHO excerpts.",
+  "explanation": "2-3 concise sentences explaining your verdict directly from the WHO excerpts (mention safe WHO second-choice alternatives if an allergy conflict exists).",
   "page_num": <integer page number from one of the [Page X] headers above>,
   "exact_sentence": "A short verbatim 5-to-12-word phrase copied from that page."
 }}"""
@@ -140,13 +330,29 @@ Return ONLY valid JSON with these four keys:
     exact_sentence = str(data.get("exact_sentence", "")).strip() or fallback_phrase
     verdict = str(data.get("verdict", "Caution")).strip()
     explanation = str(data.get("explanation", "")).strip()
+    guardrail_triggered = None
 
+    # Deterministic Guardrail 1: Viral infections
     if "viral" in diagnosis.lower() and verdict.lower() == "safe":
         verdict = "Mismatch"
+        guardrail_triggered = "viral_infection"
         explanation = (
             "Antibiotics are not indicated for viral infections per WHO AWaRe guidance. "
             + explanation
         )
+
+    # Deterministic Guardrail 2: Known drug/class allergy contraindication
+    allergy_hit = check_allergy_contraindication(prescribed_drug, allergy_text)
+    if allergy_hit:
+        verdict = "Mismatch"
+        guardrail_triggered = "allergy_contraindication"
+        warning = (
+            f"ALLERGY CONTRAINDICATION: Prescribed '{allergy_hit['matched_drug']}' conflicts with "
+            f"reported allergy '{allergy_hit['allergy']}' ({allergy_hit['matched_class']}). "
+            "Select a safe non-cross-reactive WHO AWaRe alternative. "
+        )
+        if not explanation.lower().startswith("allergy contraindication"):
+            explanation = warning + explanation
 
     return {
         "verdict": verdict,
@@ -154,21 +360,30 @@ Return ONLY valid JSON with these four keys:
         "page_num": page_num,
         "exact_sentence": exact_sentence,
         "retrieved_pages": sorted(set(retrieved_pages)),
-    }
-
-    return {
-        "verdict": str(data.get("verdict", "Caution")).strip(),
-        "explanation": str(data.get("explanation", "")).strip(),
-        "page_num": page_num,
-        "exact_sentence": exact_sentence,
-        "retrieved_pages": sorted(set(retrieved_pages)),
+        "guardrail_triggered": guardrail_triggered,
+        "weight_band": weight_band,
     }
 
 
 if __name__ == "__main__":
-    sample_diagnosis = "Mild community-acquired pneumonia"
-    sample_drug = "Amoxicillin 1g every 8 hours"
-    print(f"Testing MedRAG (Adult): {sample_diagnosis} | {sample_drug}\n")
-    result = verify_prescription(sample_diagnosis, sample_drug, patient_group="Adult")
-    print(json.dumps(result, indent=2))
-    
+    print("--- Test 1: Adult CAP (No Allergy) ---")
+    r1 = verify_prescription("Mild community-acquired pneumonia", "Amoxicillin 1g every 8 hours", patient_group="Adult")
+    print(json.dumps(r1, indent=2))
+
+    print("\n--- Test 2: Allergy Contraindication Guardrail ---")
+    r2 = verify_prescription(
+        "Mild community-acquired pneumonia",
+        "Amoxicillin 500mg every 8 hours",
+        patient_group="Adult",
+        allergies="Penicillin",
+    )
+    print(json.dumps(r2, indent=2))
+
+    print("\n--- Test 3: Child with Weight Band (12 kg) ---")
+    r3 = verify_prescription(
+        "Mild community-acquired pneumonia",
+        "Amoxicillin 500mg every 12 hours",
+        patient_group="Child",
+        weight_kg=12,
+    )
+    print(json.dumps(r3, indent=2))

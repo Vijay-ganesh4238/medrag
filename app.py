@@ -30,6 +30,8 @@ if "diagnosis" not in st.session_state:
     st.session_state["diagnosis"] = "Community-acquired pneumonia"
 if "prescribed_drug" not in st.session_state:
     st.session_state["prescribed_drug"] = "Amoxicillin 500mg every 8 hours"
+if "allergies" not in st.session_state:
+    st.session_state["allergies"] = ""
 if "ocr_raw_text" not in st.session_state:
     st.session_state["ocr_raw_text"] = ""
 if "xray_result" not in st.session_state:
@@ -111,6 +113,23 @@ with st.sidebar:
     st.divider()
     st.header("3. Clinical Verification")
     patient_group = st.selectbox("Patient Group", ["Adult", "Child"])
+
+    weight_kg = None
+    if patient_group == "Child":
+        weight_kg = st.number_input(
+            "Child Weight (kg)",
+            min_value=1.0,
+            max_value=80.0,
+            value=12.0,
+            step=0.5,
+            help="Automatically maps to WHO AWaRe pediatric weight bands.",
+        )
+
+    allergies = st.text_input(
+        "Known Allergies (Optional)",
+        key="allergies",
+        placeholder="e.g., Penicillin, Sulfa",
+    )
     diagnosis = st.text_input("Diagnosis", key="diagnosis")
     prescribed_drug = st.text_input("Prescribed Medicine & Dosage", key="prescribed_drug")
     verify_btn = st.button("Verify Prescription", type="primary", width="stretch")
@@ -136,11 +155,14 @@ if verify_btn:
     elif not diagnosis.strip() or not prescribed_drug.strip():
         st.warning("Enter both a diagnosis and a prescribed medicine.")
     else:
+        allergies_clean = allergies.strip()
         with st.spinner(f"Checking WHO AWaRe ({patient_group}) guidelines with Llama 3.2..."):
             result = verify_prescription(
                 diagnosis,
                 prescribed_drug,
                 patient_group=patient_group,
+                allergies=allergies_clean,
+                weight_kg=weight_kg,
             )
 
         log_verification(patient_group, diagnosis, prescribed_drug, result)
@@ -162,6 +184,18 @@ if verify_btn:
             xray_findings=xray_summary,
         )
 
+        extra_lines = []
+        if weight_kg is not None and result.get("weight_band"):
+            extra_lines.append(
+                f"Pediatric Weight: {float(weight_kg):g} kg (WHO Band: {result['weight_band']})"
+            )
+        if allergies_clean:
+            extra_lines.append(f"Known Allergies: {allergies_clean}")
+        if result.get("guardrail_triggered"):
+            extra_lines.append(f"Deterministic Guardrail: {result['guardrail_triggered']}")
+        if extra_lines:
+            report_text = report_text.rstrip() + "\n" + "\n".join(extra_lines) + "\n"
+
         img_path, match_count, highlight_err = None, None, None
         try:
             highlight_output = highlight_pdf_page(
@@ -176,6 +210,8 @@ if verify_btn:
 
         st.session_state["last_verification"] = {
             "patient_group": patient_group,
+            "weight_kg": weight_kg,
+            "allergies": allergies_clean,
             "diagnosis": diagnosis,
             "prescribed_drug": prescribed_drug,
             "result": result,
@@ -192,6 +228,8 @@ if last:
     explanation = result["explanation"]
     page_num = result["page_num"]
     exact_sentence = result["exact_sentence"]
+    guardrail = result.get("guardrail_triggered")
+    weight_band = result.get("weight_band")
 
     with col_left:
         st.subheader("Clinical Safety Assessment")
@@ -202,7 +240,16 @@ if last:
         else:
             st.warning(f"Verdict: {verdict}")
 
-        st.markdown(f"**Patient Group:** {last['patient_group']}")
+        if guardrail == "allergy_contraindication":
+            st.error("Deterministic Safety Guardrail Triggered: Allergy Contraindication")
+        elif guardrail == "viral_infection":
+            st.warning("Deterministic Safety Guardrail Triggered: Viral Infection")
+
+        patient_display = last["patient_group"]
+        if last.get("weight_kg") is not None and weight_band:
+            patient_display += f" ({float(last['weight_kg']):g} kg — WHO Band: {weight_band})"
+        st.markdown(f"**Patient Group:** {patient_display}")
+        st.markdown(f"**Known Allergies:** {last.get('allergies') or 'None reported'}")
         st.markdown(f"**Diagnosis:** {last['diagnosis']}")
         st.markdown(f"**Prescribed Medicine:** {last['prescribed_drug']}")
         st.markdown("**WHO Clinical Reasoning:**")
