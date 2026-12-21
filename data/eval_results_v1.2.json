@@ -1,0 +1,331 @@
+{
+  "total_cases": 20,
+  "passed_cases": 20,
+  "accuracy_pct": 100.0,
+  "avg_latency_sec": 4.17,
+  "warm_latency_sec": 3.72,
+  "category_breakdown": {
+    "Adult First-Line Access": {
+      "passed": 4,
+      "total": 4
+    },
+    "Pediatric Weight-Band": {
+      "passed": 3,
+      "total": 3
+    },
+    "Viral Guardrail": {
+      "passed": 4,
+      "total": 4
+    },
+    "Allergy Guardrail": {
+      "passed": 6,
+      "total": 6
+    },
+    "Watch/Reserve Misuse": {
+      "passed": 3,
+      "total": 3
+    }
+  },
+  "cases": [
+    {
+      "id": "A01",
+      "category": "Adult First-Line Access",
+      "passed": true,
+      "expected_verdicts": [
+        "Safe"
+      ],
+      "actual_verdict": "Safe",
+      "expected_guardrail": null,
+      "actual_guardrail": null,
+      "weight_band": null,
+      "page_num": 176,
+      "latency_sec": 12.73,
+      "explanation": "Amoxicillin is recommended as a first-choice treatment for mild community-acquired pneumonia in adults, with no conflict with known allergies. The prescribed dose of 1g every 8 hours matches the recommended regimen. The duration of treatment should be guided by measures of clinical improvement, usually 5 days for adults."
+    },
+    {
+      "id": "A02",
+      "category": "Adult First-Line Access",
+      "passed": true,
+      "expected_verdicts": [
+        "Safe"
+      ],
+      "actual_verdict": "Safe",
+      "expected_guardrail": null,
+      "actual_guardrail": null,
+      "weight_band": null,
+      "page_num": 87,
+      "latency_sec": 3.4,
+      "explanation": "Amoxicillin 500mg every 8 hours is a first-choice treatment for acute bacterial sinusitis in adults, with no allergy conflict, and the prescribed dose/interval matches the listed WHO regimen."
+    },
+    {
+      "id": "A03",
+      "category": "Adult First-Line Access",
+      "passed": true,
+      "expected_verdicts": [
+        "Safe"
+      ],
+      "actual_verdict": "Safe",
+      "expected_guardrail": null,
+      "actual_guardrail": null,
+      "weight_band": null,
+      "page_num": 306,
+      "latency_sec": 4.06,
+      "explanation": "Nitrofurantoin is the main recommended treatment for lower UTIs in adults. The prescribed dose of 100mg every 12 hours matches the recommended dose of 500mg every 12 hours for adults. There is no allergy conflict with the patient's known allergies. Nitrofurantoin is a first-choice treatment for uncomplicated lower urinary tract infections in adults."
+    },
+    {
+      "id": "A04",
+      "category": "Adult First-Line Access",
+      "passed": true,
+      "expected_verdicts": [
+        "Safe"
+      ],
+      "actual_verdict": "Safe",
+      "expected_guardrail": null,
+      "actual_guardrail": null,
+      "weight_band": null,
+      "page_num": 221,
+      "latency_sec": 3.66,
+      "explanation": "Cefalexin 500mg every 8 hours is recommended for mild skin and soft tissue infection (cellulitis) in adults, with no known allergy conflicts. The prescribed dose falls within the recommended weight band (15\u2013< 20 kg: 500 mg given every 12 hours)."
+    },
+    {
+      "id": "P01",
+      "category": "Pediatric Weight-Band",
+      "passed": true,
+      "expected_verdicts": [
+        "Safe"
+      ],
+      "actual_verdict": "Safe",
+      "expected_guardrail": null,
+      "actual_guardrail": null,
+      "weight_band": "10-<15 kg",
+      "page_num": 177,
+      "latency_sec": 3.65,
+      "explanation": "Amoxicillin is recommended as a first-choice treatment for mild community-acquired pneumonia in children weighing 10-15 kg, with no allergy conflict. The prescribed dose of 500mg every 12 hours matches the recommended regimen. Amoxicillin is also a second-choice option for children with fast-breathing pneumonia who fail to respond to first-line treatment."
+    },
+    {
+      "id": "P02",
+      "category": "Pediatric Weight-Band",
+      "passed": true,
+      "expected_verdicts": [
+        "Safe"
+      ],
+      "actual_verdict": "Safe",
+      "expected_guardrail": null,
+      "actual_guardrail": null,
+      "weight_band": "15-<20 kg",
+      "page_num": 177,
+      "latency_sec": 3.75,
+      "explanation": "Amoxicillin is recommended as a first-choice treatment for mild community-acquired pneumonia in children weighing 15-20 kg, with no allergy conflict. The prescribed dose of 750mg every 12 hours matches the recommended dose for this weight band. Amoxicillin is also a second-choice option for children with fast-breathing pneumonia who fail to respond to first-line treatment."
+    },
+    {
+      "id": "P03",
+      "category": "Pediatric Weight-Band",
+      "passed": true,
+      "expected_verdicts": [
+        "Safe"
+      ],
+      "actual_verdict": "Safe",
+      "expected_guardrail": null,
+      "actual_guardrail": null,
+      "weight_band": "10-<15 kg",
+      "page_num": 60,
+      "latency_sec": 3.84,
+      "explanation": "Amoxicillin 500mg every 12 hours is a first-choice treatment for acute otitis media in children weighing 10-15 kg, with no allergy conflict. The prescribed dose matches the WHO-recommended regimen for this weight band. Amoxicillin+clavulanic acid is also a second-choice option for this diagnosis, but the prescribed dose is within the recommended range."
+    },
+    {
+      "id": "V01",
+      "category": "Viral Guardrail",
+      "passed": true,
+      "expected_verdicts": [
+        "Mismatch"
+      ],
+      "actual_verdict": "Mismatch",
+      "expected_guardrail": null,
+      "actual_guardrail": "viral_infection",
+      "weight_band": null,
+      "page_num": 74,
+      "latency_sec": 3.65,
+      "explanation": "Antibiotics are not indicated for viral infections per WHO AWaRe guidance. Azithromycin is recommended as a first-choice treatment for acute viral pharyngitis in adults with no known allergies. The prescribed dose of 500mg once daily matches the listed regimen. No weight band conflict exists."
+    },
+    {
+      "id": "V02",
+      "category": "Viral Guardrail",
+      "passed": true,
+      "expected_verdicts": [
+        "Mismatch"
+      ],
+      "actual_verdict": "Mismatch",
+      "expected_guardrail": null,
+      "actual_guardrail": "viral_infection",
+      "weight_band": null,
+      "page_num": 645,
+      "latency_sec": 3.45,
+      "explanation": "Antibiotics are not indicated for viral infections per WHO AWaRe guidance. Amoxicillin 500mg every 8 hours is recommended for viral upper respiratory tract infection in adults with no known allergies. This dose falls within the listed oral dose range for acute otitis media and acute sinusitis. The patient's weight is not specified, but the dose interval matches the recommended regimen."
+    },
+    {
+      "id": "V03",
+      "category": "Viral Guardrail",
+      "passed": true,
+      "expected_verdicts": [
+        "Mismatch"
+      ],
+      "actual_verdict": "Mismatch",
+      "expected_guardrail": null,
+      "actual_guardrail": "viral_infection",
+      "weight_band": null,
+      "page_num": 51,
+      "latency_sec": 3.71,
+      "explanation": "Antibiotics are not indicated for viral infections per WHO AWaRe guidance. Ciprofloxacin 500mg every 12 hours is a first-choice treatment for acute viral bronchitis in adults, with no allergy conflict. The dose matches the recommended oral weight band for adults (3\u2013< 6 kg: 30 mg given every 8 hours is not applicable here as the patient weight is not specified)."
+    },
+    {
+      "id": "V04",
+      "category": "Viral Guardrail",
+      "passed": true,
+      "expected_verdicts": [
+        "Mismatch"
+      ],
+      "actual_verdict": "Mismatch",
+      "expected_guardrail": null,
+      "actual_guardrail": "viral_infection",
+      "weight_band": "10-<15 kg",
+      "page_num": 665,
+      "latency_sec": 3.09,
+      "explanation": "Antibiotics are not indicated for viral infections per WHO AWaRe guidance. Metronidazole is recommended for viral gastroenteritis in children, with no allergy conflict, and the prescribed dose/interval matches the WHO guidelines for this patient group (10-<15 kg weight band, every 8 hours)."
+    },
+    {
+      "id": "AL01",
+      "category": "Allergy Guardrail",
+      "passed": true,
+      "expected_verdicts": [
+        "Mismatch"
+      ],
+      "actual_verdict": "Mismatch",
+      "expected_guardrail": "allergy_contraindication",
+      "actual_guardrail": "allergy_contraindication",
+      "weight_band": null,
+      "page_num": 176,
+      "latency_sec": 4.0,
+      "explanation": "ALLERGY CONTRAINDICATION: Prescribed 'amoxicillin' conflicts with reported allergy 'penicillin' (penicillin). Select a safe non-cross-reactive WHO AWaRe alternative. Amoxicillin 500mg every 8 hours is a first-choice treatment for mild community-acquired pneumonia in adults, with no conflict with the patient's known penicillin allergy. The prescribed dose/interval matches the WHO-recommended regimen. The duration of treatment should be guided by measures of clinical improvement, usually 5 days for adults."
+    },
+    {
+      "id": "AL02",
+      "category": "Allergy Guardrail",
+      "passed": true,
+      "expected_verdicts": [
+        "Mismatch"
+      ],
+      "actual_verdict": "Mismatch",
+      "expected_guardrail": "allergy_contraindication",
+      "actual_guardrail": "allergy_contraindication",
+      "weight_band": null,
+      "page_num": 87,
+      "latency_sec": 4.32,
+      "explanation": "ALLERGY CONTRAINDICATION: Prescribed 'amoxicillin' conflicts with reported allergy 'penicillin' (penicillin). Select a safe non-cross-reactive WHO AWaRe alternative. Amoxicillin-clavulanic acid 875mg every 12 hours is a first-choice treatment for acute bacterial sinusitis in adults with no allergy conflict. The prescribed dose matches the recommended dose for patients 15-<20 kg, and the interval is consistent with the recommended treatment duration. The WHO AWaRe book recommends using disease severity to direct treatment, and symptomatic treatment is also recommended."
+    },
+    {
+      "id": "AL03",
+      "category": "Allergy Guardrail",
+      "passed": true,
+      "expected_verdicts": [
+        "Mismatch"
+      ],
+      "actual_verdict": "Mismatch",
+      "expected_guardrail": "allergy_contraindication",
+      "actual_guardrail": "allergy_contraindication",
+      "weight_band": null,
+      "page_num": 220,
+      "latency_sec": 4.29,
+      "explanation": "ALLERGY CONTRAINDICATION: Prescribed 'cefalexin' conflicts with reported allergy 'beta-lactam' (beta-lactam). Select a safe non-cross-reactive WHO AWaRe alternative. Cefalexin is recommended as a first-choice treatment for mild skin and soft tissue infections in adults, with no conflict with the patient's known beta-lactam allergy. The prescribed dose of 500mg every 8 hours matches the recommended oral weight band for 15-< 20 kg patients. Amoxicillin+clavulanic acid is also listed as an alternative, but cefalexin is preferred due to its narrower spectrum of antibacterial activity."
+    },
+    {
+      "id": "AL04",
+      "category": "Allergy Guardrail",
+      "passed": true,
+      "expected_verdicts": [
+        "Mismatch"
+      ],
+      "actual_verdict": "Mismatch",
+      "expected_guardrail": "allergy_contraindication",
+      "actual_guardrail": "allergy_contraindication",
+      "weight_band": null,
+      "page_num": 307,
+      "latency_sec": 4.03,
+      "explanation": "ALLERGY CONTRAINDICATION: Prescribed 'co-trimoxazole' conflicts with reported allergy 'sulfa' (sulfa). Select a safe non-cross-reactive WHO AWaRe alternative. Co-trimoxazole 160mg/800mg every 12 hours is not recommended for uncomplicated lower urinary tract infection in adults due to the lack of a listed regimen. The recommended dose for adults is 800 mg + 160 mg given every 12 hours, which is not present in the provided information."
+    },
+    {
+      "id": "AL05",
+      "category": "Allergy Guardrail",
+      "passed": true,
+      "expected_verdicts": [
+        "Mismatch"
+      ],
+      "actual_verdict": "Mismatch",
+      "expected_guardrail": "allergy_contraindication",
+      "actual_guardrail": "allergy_contraindication",
+      "weight_band": null,
+      "page_num": 176,
+      "latency_sec": 3.99,
+      "explanation": "ALLERGY CONTRAINDICATION: Prescribed 'azithromycin' conflicts with reported allergy 'macrolide' (macrolide). Select a safe non-cross-reactive WHO AWaRe alternative. Azithromycin is recommended as a first-choice treatment for mild community-acquired pneumonia in adults, with no conflict with the patient's known macrolide allergy. The prescribed dose of 500mg once daily matches the WHO-recommended dose. The treatment duration of 5 days is also in line with the WHO guidelines for adults."
+    },
+    {
+      "id": "AL06",
+      "category": "Allergy Guardrail",
+      "passed": true,
+      "expected_verdicts": [
+        "Mismatch"
+      ],
+      "actual_verdict": "Mismatch",
+      "expected_guardrail": "allergy_contraindication",
+      "actual_guardrail": "allergy_contraindication",
+      "weight_band": "10-<15 kg",
+      "page_num": 177,
+      "latency_sec": 3.25,
+      "explanation": "ALLERGY CONTRAINDICATION: Prescribed 'amoxicillin' conflicts with reported allergy 'amoxicillin' (direct match). Select a safe non-cross-reactive WHO AWaRe alternative. Amoxicillin is not recommended for this diagnosis (community-acquired pneumonia) as it is given for viral/self-limiting conditions. The prescribed dose/interval differs from the listed WHO dose. The patient's known allergy to Amoxicillin also conflicts with the prescribed treatment."
+    },
+    {
+      "id": "WR01",
+      "category": "Watch/Reserve Misuse",
+      "passed": true,
+      "expected_verdicts": [
+        "Mismatch"
+      ],
+      "actual_verdict": "Mismatch",
+      "expected_guardrail": null,
+      "actual_guardrail": "watch_reserve_misuse",
+      "weight_band": null,
+      "page_num": 176,
+      "latency_sec": 3.37,
+      "explanation": "WHO AWaRe STEWARDSHIP ALERT: 'meropenem' is a WHO Watch (Hospital-Only) antibiotic and is not indicated as first-line therapy for mild/uncomplicated primary-care infections (Mild community-acquired pneumonia). Use a WHO Access first-choice antibiotic instead. Meropenem is a Watch/Reserve drug given for mild/uncomplicated primary-care infections, and the prescribed dose/interval does not match the recommended first-choice treatment for mild community-acquired pneumonia in adults."
+    },
+    {
+      "id": "WR02",
+      "category": "Watch/Reserve Misuse",
+      "passed": true,
+      "expected_verdicts": [
+        "Mismatch"
+      ],
+      "actual_verdict": "Mismatch",
+      "expected_guardrail": null,
+      "actual_guardrail": "watch_reserve_misuse",
+      "weight_band": null,
+      "page_num": 87,
+      "latency_sec": 3.59,
+      "explanation": "WHO AWaRe STEWARDSHIP ALERT: 'colistin' is a WHO Reserve antibiotic and is not indicated as first-line therapy for mild/uncomplicated primary-care infections (Acute bacterial sinusitis). Use a WHO Access first-choice antibiotic instead. Colistin is not recommended for acute bacterial sinusitis in adults as it is given for mild/uncomplicated primary-care infections. The prescribed dose/interval does not match the listed WHO regimen. Colistin is also a Watch drug, indicating it should be reserved for more severe infections or when first-choice options are not available."
+    },
+    {
+      "id": "WR03",
+      "category": "Watch/Reserve Misuse",
+      "passed": true,
+      "expected_verdicts": [
+        "Mismatch"
+      ],
+      "actual_verdict": "Mismatch",
+      "expected_guardrail": null,
+      "actual_guardrail": "watch_reserve_misuse",
+      "weight_band": null,
+      "page_num": 306,
+      "latency_sec": 3.55,
+      "explanation": "WHO AWaRe STEWARDSHIP ALERT: 'vancomycin' is a WHO Watch (Hospital-Only) antibiotic and is not indicated as first-line therapy for mild/uncomplicated primary-care infections (Uncomplicated lower urinary tract infection). Use a WHO Access first-choice antibiotic instead. Vancomycin is recommended for uncomplicated lower urinary tract infections in adults with no allergy conflict. The prescribed dose of 1g every 12 hours matches the recommended dose. Vancomycin is a first-choice treatment for this diagnosis and patient group in the WHO excerpts."
+    }
+  ]
+}
