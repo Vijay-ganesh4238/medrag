@@ -2,10 +2,12 @@
 import math
 import pickle
 import re
+import time
 from pathlib import Path
 from langchain_ollama import ChatOllama, OllamaEmbeddings
 
 INDEX_FILE = Path("data/vector_index.pkl")
+OLLAMA_BASE_URL = "http://127.0.0.1:11434"
 EMBED_MODEL = "nomic-embed-text"
 LLM_MODEL = "llama3.2"
 _INDEX_CACHE = None
@@ -109,6 +111,33 @@ ALLERGY_CLASS_MAP = {
     ],
 }
 
+RESTRICTED_HOSPITAL_DRUGS = {
+    # WHO Reserve antibiotics
+    "colistin": "Reserve",
+    "polymyxin": "Reserve",
+    "linezolid": "Reserve",
+    "tigecycline": "Reserve",
+    "daptomycin": "Reserve",
+    "ceftazidime-avibactam": "Reserve",
+    "meropenem-vaborbactam": "Reserve",
+    "aztreonam": "Reserve",
+    # Hospital-only broad-spectrum / parenteral Watch antibiotics
+    "meropenem": "Watch (Hospital-Only)",
+    "imipenem": "Watch (Hospital-Only)",
+    "ertapenem": "Watch (Hospital-Only)",
+    "vancomycin": "Watch (Hospital-Only)",
+    "teicoplanin": "Watch (Hospital-Only)",
+    "piperacillin-tazobactam": "Watch (Hospital-Only)",
+    "cefepime": "Watch (Hospital-Only)",
+}
+
+_PRIMARY_CARE_MILD_RE = re.compile(
+    r"\b(mild|uncomplicated|cystitis|lower urinary tract|sinusitis|otitis media|pharyngitis|bronchitis|impetigo|tonsillitis)\b"
+)
+_SEVERE_EXCLUSION_RE = re.compile(
+    r"\b(severe|sepsis|septic|meningitis|hospital-acquired|nosocomial|mrsa|icu|bacteremia|endocarditis|pyelonephritis|complicated|necrotizing)\b"
+)
+
 _NO_ALLERGY_VALUES = {"", "none", "nil", "n/a", "na", "no", "nkda", "no known allergies"}
 _GENERIC_ALLERGY_WORDS = {"allergy", "allergic", "severe", "mild", "drug", "antibiotic", "reaction"}
 
@@ -195,7 +224,6 @@ def check_allergy_contraindication(prescribed_drug, allergies):
     ]
 
     for item in allergy_items:
-        # 1. Check drug-class contraindications (e.g., Penicillin -> Amoxicillin)
         for allergy_class, class_drugs in ALLERGY_CLASS_MAP.items():
             if allergy_class in item:
                 for drug in class_drugs:
@@ -206,7 +234,6 @@ def check_allergy_contraindication(prescribed_drug, allergies):
                             "matched_drug": drug,
                         }
 
-        # 2. Check direct drug-name match (e.g., "amoxicillin" in allergies)
         words = [
             w for w in re.findall(r"[a-z0-9-]+", item)
             if len(w) >= 4 and w not in _GENERIC_ALLERGY_WORDS
@@ -222,6 +249,36 @@ def check_allergy_contraindication(prescribed_drug, allergies):
     return None
 
 
+def check_watch_reserve_misuse(diagnosis, prescribed_drug):
+    if not diagnosis or not prescribed_drug:
+        return None
+
+    diag_lower = str(diagnosis).strip().lower()
+    drug_lower = str(prescribed_drug).strip().lower()
+
+    if _SEVERE_EXCLUSION_RE.search(diag_lower):
+        return None
+    if not _PRIMARY_CARE_MILD_RE.search(diag_lower):
+        return None
+
+    for drug, category in RESTRICTED_HOSPITAL_DRUGS.items():
+        if re.search(rf"\b{re.escape(drug)}\b", drug_lower):
+            return {"drug": drug, "category": category}
+    return None
+
+
+def _call_with_retry(fn, retries=3, delay=2.0):
+    last_err = None
+    for attempt in range(retries):
+        try:
+            return fn()
+        except Exception as err:
+            last_err = err
+            if attempt < retries - 1:
+                time.sleep(delay)
+    raise last_err
+
+
 def verify_prescription(
     diagnosis,
     prescribed_drug,
@@ -232,7 +289,7 @@ def verify_prescription(
     weight_kg=None,
 ):
     index_data = load_vector_index(index_file)
-    embedder = OllamaEmbeddings(model=EMBED_MODEL)
+    embedder = OllamaEmbeddings(model=EMBED_MODEL, base_url=OLLAMA_BASE_URL)
 
     allergy_text = str(allergies or "").strip()
     has_allergy = allergy_text.lower() not in _NO_ALLERGY_VALUES
@@ -251,7 +308,7 @@ def verify_prescription(
         f"WHO AWaRe antibiotic guideline for {age_keyword} {diagnosis} "
         f"prescribed medicine {prescribed_drug} first-line treatment dosage{allergy_keyword}"
     )
-    query_vec = embedder.embed_query(search_query)
+    query_vec = _call_with_retry(lambda: embedder.embed_query(search_query))
     docs = cosine_search(query_vec, index_data, top_k=top_k)
 
     context_blocks = []
@@ -282,7 +339,7 @@ Prescribed Medicine: {prescribed_drug}
 Follow these STRICT verdict rules:
 1. "Safe": The prescribed antibiotic IS recommended as a first-choice (Access) treatment for this diagnosis and patient group in the WHO excerpts, has NO conflict with the patient's known allergies, AND its dose/interval matches ANY listed regimen or the patient's weight band (e.g., 12 kg falls in 10-<15 kg; "every 12 hours" equals "q12h"; "every 8 hours" equals "q8h"). Do NOT mark Mismatch just because treatment duration is omitted or other weight bands appear in the same table.
 2. "Caution": The antibiotic IS recommended for this diagnosis, OR is a second-choice option, has no allergy conflict, but the prescribed dose/interval differs slightly from the listed WHO dose or requires clinical clarification.
-3. "Mismatch": The antibiotic is NOT recommended for this diagnosis (for example, antibiotics given for viral/self-limiting conditions like acute bronchitis or viral pharyngitis, Watch/Reserve drugs like Meropenem or Colistin given for mild primary-care infections, OR the prescribed antibiotic conflicts with the patient's known allergies).
+3. "Mismatch": The antibiotic is NOT recommended for this diagnosis (for example, antibiotics given for viral/self-limiting conditions like acute bronchitis or viral pharyngitis, Watch/Reserve drugs like Meropenem, Vancomycin, or Colistin given for mild/uncomplicated primary-care infections, OR the prescribed antibiotic conflicts with the patient's known allergies).
 
 WHO AWaRe Context:
 {context_text}
@@ -297,11 +354,12 @@ Return ONLY valid JSON with these four keys:
 
     llm = ChatOllama(
         model=LLM_MODEL,
+        base_url=OLLAMA_BASE_URL,
         temperature=0,
         format="json",
         num_predict=250,
     )
-    response = llm.invoke(prompt)
+    response = _call_with_retry(lambda: llm.invoke(prompt))
 
     fallback_page = retrieved_pages[0] if retrieved_pages else 1
     fallback_phrase = (
@@ -341,7 +399,21 @@ Return ONLY valid JSON with these four keys:
             + explanation
         )
 
-    # Deterministic Guardrail 2: Known drug/class allergy contraindication
+    # Deterministic Guardrail 2: WHO Watch/Reserve misuse in mild primary-care infections
+    stewardship_hit = check_watch_reserve_misuse(diagnosis, prescribed_drug)
+    if stewardship_hit:
+        verdict = "Mismatch"
+        guardrail_triggered = "watch_reserve_misuse"
+        stewardship_msg = (
+            f"WHO AWaRe STEWARDSHIP ALERT: '{stewardship_hit['drug']}' is a WHO "
+            f"{stewardship_hit['category']} antibiotic and is not indicated as first-line "
+            f"therapy for mild/uncomplicated primary-care infections ({diagnosis}). "
+            "Use a WHO Access first-choice antibiotic instead. "
+        )
+        if not explanation.lower().startswith("who aware stewardship alert"):
+            explanation = stewardship_msg + explanation
+
+    # Deterministic Guardrail 3: Known drug/class allergy contraindication (highest priority)
     allergy_hit = check_allergy_contraindication(prescribed_drug, allergy_text)
     if allergy_hit:
         verdict = "Mismatch"
@@ -379,11 +451,10 @@ if __name__ == "__main__":
     )
     print(json.dumps(r2, indent=2))
 
-    print("\n--- Test 3: Child with Weight Band (12 kg) ---")
+    print("\n--- Test 3: Watch/Reserve Stewardship Guardrail ---")
     r3 = verify_prescription(
-        "Mild community-acquired pneumonia",
-        "Amoxicillin 500mg every 12 hours",
-        patient_group="Child",
-        weight_kg=12,
+        "Uncomplicated lower urinary tract infection",
+        "Vancomycin 1g every 12 hours IV",
+        patient_group="Adult",
     )
     print(json.dumps(r3, indent=2))
