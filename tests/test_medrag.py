@@ -1,4 +1,4 @@
-﻿import csv
+import csv
 import io
 from PIL import Image
 from src.audit import (

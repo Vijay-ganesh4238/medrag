@@ -1,4 +1,5 @@
-﻿import csv
+import os
+import csv
 import io
 import json
 import sqlite3
@@ -8,7 +9,7 @@ from pathlib import Path
 from fpdf import FPDF
 
 DB_PATH = Path("data/history.db")
-OLLAMA_TAGS_URL = "http://127.0.0.1:11434/api/tags"
+OLLAMA_TAGS_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/") + "/api/tags"
 REQUIRED_MODELS = ["llama3.2", "nomic-embed-text"]
 
 

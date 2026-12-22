@@ -1,4 +1,5 @@
-﻿import json
+import os
+import json
 import math
 import pickle
 import re
@@ -7,7 +8,7 @@ from pathlib import Path
 from langchain_ollama import ChatOllama, OllamaEmbeddings
 
 INDEX_FILE = Path("data/vector_index.pkl")
-OLLAMA_BASE_URL = "http://127.0.0.1:11434"
+OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
 EMBED_MODEL = "nomic-embed-text"
 LLM_MODEL = "llama3.2"
 _INDEX_CACHE = None

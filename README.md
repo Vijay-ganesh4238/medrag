@@ -15,3 +15,8 @@
 | Viral Infection Guardrail | 4/4 | 100.0% |
 | Allergy Contraindication Guardrail | 6/6 | 100.0% |
 | WHO Watch/Reserve Stewardship | 3/3 | 100.0% |
+
+## v1.3.0 Highlights
+- **FastAPI Backend (`api.py`):** `/health`, `/verify`, `/evidence/image`, `/report/pdf`, `/history`, and `/history/csv` with Swagger UI (`/docs`).
+- **Clinical Guardrails v2 (`src/clinical_guardrails.py`):** Deterministic Drug-Drug Interaction (DDI) and Renal (`eGFR`) overrides.
+- **Docker Compose (`python:3.12-slim`):** Containerized `medrag-api` (`:8000`) and Streamlit `medrag-ui` (`:8501`).

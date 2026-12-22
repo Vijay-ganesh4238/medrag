@@ -1,4 +1,4 @@
-﻿name: MedRAG Offline CI
+name: MedRAG Offline CI
 
 on:
   push:
@@ -15,6 +15,6 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install lightweight test dependencies
-        run: pip install pytest fpdf2 pillow numpy langchain-ollama
+        run: pip install pytest httpx fastapi[standard] fpdf2 pillow numpy langchain-ollama
       - name: Run offline guardrail and audit test suite
         run: pytest -v

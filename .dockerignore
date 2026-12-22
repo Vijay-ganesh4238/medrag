@@ -1,0 +1,12 @@
+venv/
+.git/
+.github/
+.pytest_cache/
+__pycache__/
+*.pyc
+data/history*.db
+data/highlighted_pages/
+data/uploads/
+samples/
+screenshot.png
+run.bat
