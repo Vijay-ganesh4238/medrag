@@ -1,4 +1,4 @@
-﻿import os
+import os
 from pathlib import Path
 import streamlit as st
 from src.audit import (
@@ -9,6 +9,7 @@ from src.audit import (
 )
 from src.pdf_highlighter import highlight_pdf_page
 from src.rag_engine import verify_prescription
+from src.clinical_guardrails import apply_clinical_guardrails
 
 PDF_PATH = "data/who_aware.pdf"
 INDEX_PATH = "data/vector_index.pkl"
@@ -32,6 +33,10 @@ if "prescribed_drug" not in st.session_state:
     st.session_state["prescribed_drug"] = "Amoxicillin 500mg every 8 hours"
 if "allergies" not in st.session_state:
     st.session_state["allergies"] = ""
+if "current_medications" not in st.session_state:
+    st.session_state["current_medications"] = ""
+if "use_egfr" not in st.session_state:
+    st.session_state["use_egfr"] = False
 if "ocr_raw_text" not in st.session_state:
     st.session_state["ocr_raw_text"] = ""
 if "xray_result" not in st.session_state:
@@ -130,6 +135,27 @@ with st.sidebar:
         key="allergies",
         placeholder="e.g., Penicillin, Sulfa",
     )
+    current_medications = st.text_input(
+        "Current Co-Medications (Optional)",
+        key="current_medications",
+        placeholder="e.g., Warfarin, Methotrexate, Metformin",
+        help="Checked deterministically for high-risk Drug-Drug Interactions (DDI).",
+    )
+    use_egfr = st.checkbox(
+        "Include Renal Function (eGFR)",
+        key="use_egfr",
+        help="Enable deterministic renal dosing and nephrotoxicity checks.",
+    )
+    egfr = None
+    if use_egfr:
+        egfr = st.number_input(
+            "eGFR (mL/min/1.73m?)",
+            min_value=1.0,
+            max_value=200.0,
+            value=60.0,
+            step=1.0,
+            help="Values below 30?50 mL/min trigger renal safety checks for renally cleared antibiotics.",
+        )
     diagnosis = st.text_input("Diagnosis", key="diagnosis")
     prescribed_drug = st.text_input("Prescribed Medicine & Dosage", key="prescribed_drug")
     verify_btn = st.button("Verify Prescription", type="primary", width="stretch")
@@ -156,6 +182,7 @@ if verify_btn:
         st.warning("Enter both a diagnosis and a prescribed medicine.")
     else:
         allergies_clean = allergies.strip()
+        current_meds_clean = current_medications.strip()
         with st.spinner(f"Checking WHO AWaRe ({patient_group}) guidelines with Llama 3.2..."):
             result = verify_prescription(
                 diagnosis,
@@ -163,6 +190,12 @@ if verify_btn:
                 patient_group=patient_group,
                 allergies=allergies_clean,
                 weight_kg=weight_kg,
+            )
+            result = apply_clinical_guardrails(
+                result,
+                prescribed_drug=prescribed_drug,
+                current_medications=current_meds_clean,
+                egfr=egfr,
             )
 
         log_verification(patient_group, diagnosis, prescribed_drug, result)
@@ -191,6 +224,10 @@ if verify_btn:
             )
         if allergies_clean:
             extra_lines.append(f"Known Allergies: {allergies_clean}")
+        if current_meds_clean:
+            extra_lines.append(f"Current Co-Medications: {current_meds_clean}")
+        if egfr is not None:
+            extra_lines.append(f"Renal Function (eGFR): {float(egfr):g} mL/min/1.73m?")
         if result.get("guardrail_triggered"):
             extra_lines.append(f"Deterministic Guardrail: {result['guardrail_triggered']}")
         if extra_lines:
@@ -212,6 +249,8 @@ if verify_btn:
             "patient_group": patient_group,
             "weight_kg": weight_kg,
             "allergies": allergies_clean,
+            "current_medications": current_meds_clean,
+            "egfr": egfr,
             "diagnosis": diagnosis,
             "prescribed_drug": prescribed_drug,
             "result": result,
@@ -240,16 +279,30 @@ if last:
         else:
             st.warning(f"Verdict: {verdict}")
 
-        if guardrail == "allergy_contraindication":
-            st.error("Deterministic Safety Guardrail Triggered: Allergy Contraindication")
-        elif guardrail == "viral_infection":
-            st.warning("Deterministic Safety Guardrail Triggered: Viral Infection")
+        if guardrail:
+            for code in [c.strip() for c in str(guardrail).split(",") if c.strip()]:
+                low = code.lower()
+                if "allergy" in low:
+                    st.error("Deterministic Safety Guardrail Triggered: Allergy Contraindication")
+                elif "ddi" in low or "interaction" in low:
+                    st.error(f"Deterministic Safety Guardrail Triggered: Drug-Drug Interaction ({code})")
+                elif "renal" in low or "egfr" in low:
+                    st.error(f"Deterministic Safety Guardrail Triggered: Renal Impairment / eGFR ({code})")
+                elif "watch" in low or "reserve" in low or "restricted" in low:
+                    st.error(f"Deterministic Safety Guardrail Triggered: WHO Watch/Reserve Stewardship ({code})")
+                elif "viral" in low:
+                    st.warning("Deterministic Safety Guardrail Triggered: Viral Infection Stewardship")
+                else:
+                    st.warning(f"Deterministic Safety Guardrail Triggered: {code.replace('_', ' ').title()}")
 
         patient_display = last["patient_group"]
         if last.get("weight_kg") is not None and weight_band:
             patient_display += f" ({float(last['weight_kg']):g} kg — WHO Band: {weight_band})"
         st.markdown(f"**Patient Group:** {patient_display}")
         st.markdown(f"**Known Allergies:** {last.get('allergies') or 'None reported'}")
+        st.markdown(f"**Current Co-Medications:** {last.get('current_medications') or 'None reported'}")
+        egfr_display = f"{float(last['egfr']):g} mL/min/1.73m?" if last.get("egfr") is not None else "Not provided"
+        st.markdown(f"**Renal Function (eGFR):** {egfr_display}")
         st.markdown(f"**Diagnosis:** {last['diagnosis']}")
         st.markdown(f"**Prescribed Medicine:** {last['prescribed_drug']}")
         st.markdown("**WHO Clinical Reasoning:**")

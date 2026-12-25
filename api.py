@@ -15,6 +15,7 @@ from src.audit import (
 from src.clinical_guardrails import apply_clinical_guardrails
 from src.pdf_highlighter import highlight_pdf_page
 from src.rag_engine import INDEX_FILE, verify_prescription
+from src.api_hardening import attach_api_hardening
 
 PDF_PATH = Path("data/who_aware.pdf")
 DB_PATH = Path(DEFAULT_DB_PATH)
@@ -23,7 +24,9 @@ app = FastAPI(
     title="MedRAG Clinical Decision-Support API",
     version="1.3.0",
     description="100% local WHO AWaRe prescription verification, deterministic DDI/renal/allergy guardrails, visual PDF evidence, and audit exports.",
+    
 )
+attach_api_hardening(app)
 
 app.add_middleware(
     CORSMiddleware,
