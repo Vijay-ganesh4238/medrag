@@ -1,4 +1,4 @@
-import os
+﻿import os
 import json
 import math
 import pickle
@@ -7,11 +7,17 @@ import time
 from pathlib import Path
 from langchain_ollama import ChatOllama, OllamaEmbeddings
 
+try:
+    from src.hybrid_retriever import HybridRetriever
+except ImportError:
+    from hybrid_retriever import HybridRetriever
+
 INDEX_FILE = Path("data/vector_index.pkl")
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
 EMBED_MODEL = "nomic-embed-text"
 LLM_MODEL = "llama3.2"
 _INDEX_CACHE = None
+_HYBRID_CACHE = {"key": None, "retriever": None}
 
 ALLERGY_CLASS_MAP = {
     "penicillin": [
@@ -161,27 +167,63 @@ def load_vector_index(index_file=INDEX_FILE):
     return data
 
 
-def cosine_search(query_vec, index_data, top_k=4):
+def get_hybrid_retriever(index_data):
+    key = id(index_data)
+    if _HYBRID_CACHE["key"] == key and _HYBRID_CACHE["retriever"] is not None:
+        return _HYBRID_CACHE["retriever"]
+
+    texts = [chunk.get("text", "") for chunk in index_data.get("chunks", [])]
+    retriever = HybridRetriever(texts)
+    _HYBRID_CACHE["key"] = key
+    _HYBRID_CACHE["retriever"] = retriever
+    return retriever
+
+
+def cosine_search_indices(query_vec, index_data, top_k=4):
+    vectors = index_data.get("vectors", [])
+    if not vectors or top_k <= 0:
+        return []
+
     norm = math.sqrt(sum(x * x for x in query_vec))
     q = [x / norm for x in query_vec] if norm > 0 else query_vec
-
-    chunks = index_data["chunks"]
-    vectors = index_data["vectors"]
+    k = min(top_k, len(vectors))
 
     try:
         import numpy as np
         mat = np.asarray(vectors, dtype=np.float32)
         q_arr = np.asarray(q, dtype=np.float32)
         scores = mat @ q_arr
-        top_indices = np.argsort(scores)[-top_k:][::-1]
-        return [chunks[int(i)] for i in top_indices]
+        top_indices = np.argsort(scores)[-k:][::-1]
+        return [int(i) for i in top_indices]
     except Exception:
         scored = []
         for idx, vec in enumerate(vectors):
             score = sum(a * b for a, b in zip(q, vec))
             scored.append((score, idx))
         scored.sort(reverse=True)
-        return [chunks[idx] for _, idx in scored[:top_k]]
+        return [idx for _, idx in scored[:k]]
+
+
+def cosine_search(query_vec, index_data, top_k=4):
+    chunks = index_data.get("chunks", [])
+    return [chunks[i] for i in cosine_search_indices(query_vec, index_data, top_k=top_k)]
+
+
+def hybrid_search(query_text, query_vec, index_data, top_k=4, candidate_k=12):
+    chunks = index_data.get("chunks", [])
+    if not chunks or top_k <= 0:
+        return []
+
+    pool_k = min(max(candidate_k, top_k * 3), len(chunks))
+    vector_indices = cosine_search_indices(query_vec, index_data, top_k=pool_k)
+    retriever = get_hybrid_retriever(index_data)
+    fused_indices = retriever.fuse(
+        query=query_text,
+        vector_indices=vector_indices,
+        top_k=min(top_k, len(chunks)),
+        bm25_k=pool_k,
+    )
+    return [chunks[i] for i in fused_indices]
 
 
 def get_who_weight_band(weight_kg):
@@ -288,6 +330,7 @@ def verify_prescription(
     top_k=4,
     allergies="",
     weight_kg=None,
+    use_hybrid=True,
 ):
     index_data = load_vector_index(index_file)
     embedder = OllamaEmbeddings(model=EMBED_MODEL, base_url=OLLAMA_BASE_URL)
@@ -309,8 +352,13 @@ def verify_prescription(
         f"WHO AWaRe antibiotic guideline for {age_keyword} {diagnosis} "
         f"prescribed medicine {prescribed_drug} first-line treatment dosage{allergy_keyword}"
     )
+    bm25_query = f"{diagnosis} {prescribed_drug} {age_keyword} {allergy_text}".strip()
+
     query_vec = _call_with_retry(lambda: embedder.embed_query(search_query))
-    docs = cosine_search(query_vec, index_data, top_k=top_k)
+    if use_hybrid:
+        docs = hybrid_search(bm25_query, query_vec, index_data, top_k=top_k)
+    else:
+        docs = cosine_search(query_vec, index_data, top_k=top_k)
 
     context_blocks = []
     retrieved_pages = []
@@ -435,6 +483,7 @@ Return ONLY valid JSON with these four keys:
         "retrieved_pages": sorted(set(retrieved_pages)),
         "guardrail_triggered": guardrail_triggered,
         "weight_band": weight_band,
+        "retrieval_mode": "hybrid" if use_hybrid else "vector",
     }
 
 

@@ -20,3 +20,11 @@
 - **FastAPI Backend (`api.py`):** `/health`, `/verify`, `/evidence/image`, `/report/pdf`, `/history`, and `/history/csv` with Swagger UI (`/docs`).
 - **Clinical Guardrails v2 (`src/clinical_guardrails.py`):** Deterministic Drug-Drug Interaction (DDI) and Renal (`eGFR`) overrides.
 - **Docker Compose (`python:3.12-slim`):** Containerized `medrag-api` (`:8000`) and Streamlit `medrag-ui` (`:8501`).
+## v1.4.0 Highlights & Benchmark
+- **Hybrid Retrieval (`src/hybrid_retriever.py`, `src/rag_engine.py`):** Combines `BM25Okapi` keyword matching with `nomic-embed-text` dense embeddings via Reciprocal Rank Fusion ($k=60$).
+- **Automated Clinical Benchmark (`eval.py`):** Evaluates Access first-choice therapy, pediatric weight bands, viral stewardship, allergy cross-reactivity, and WHO Watch/Reserve misuse (`python eval.py --compare`).
+
+| Retrieval Mode | Passed | Accuracy | Avg Latency | Max Latency |
+| :--- | :---: | :---: | :---: | :---: |
+| `hybrid` (BM25 + Vector RRF) | 8/8 | **100.0%** | 3.0s | 4.05s |
+| `vector` (Cosine Only) | 8/8 | **100.0%** | 3.31s | 3.93s |

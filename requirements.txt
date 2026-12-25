@@ -107,3 +107,4 @@ fpdf2
 pdfplumber
 pytest
 fastapi[standard]
+rank-bm25
